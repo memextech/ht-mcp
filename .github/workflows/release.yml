@@ -15,8 +15,7 @@ env:
   RUST_BACKTRACE: 1
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   # Pre-release validation
@@ -64,6 +63,8 @@ jobs:
   create-release:
     name: Create Release
     needs: validate
+    permissions:
+      contents: write # create the GitHub release
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.extract_version.outputs.version }}
@@ -136,6 +137,8 @@ jobs:
   build-release:
     name: Build Release
     needs: create-release
+    permissions:
+      contents: write # upload release assets
     strategy:
       fail-fast: false
       matrix:
