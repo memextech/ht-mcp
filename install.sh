@@ -1,15 +1,22 @@
 #!/bin/bash
 
 # Install script for ht-mcp
-# Usage: curl -fsSL https://install.ht-mcp.dev/install.sh | sh
+# Usage: curl -fsSL https://raw.githubusercontent.com/memextech/ht-mcp/main/install.sh | bash
+#   Pin a version:  HT_MCP_VERSION=v0.1.3 bash install.sh
+#   Custom dir:     INSTALL_DIR="$HOME/.local/bin" bash install.sh
 
-set -e
+set -euo pipefail
 
 # Configuration
 BINARY_NAME="ht-mcp"
 GITHUB_REPO="memextech/ht-mcp"
-BASE_URL="https://github.com/memextech/ht-mcp/releases"
-INSTALL_DIR="/usr/local/bin"
+VERSION="${HT_MCP_VERSION:-latest}"
+INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
+if [ "$VERSION" = "latest" ]; then
+    BASE_URL="https://github.com/$GITHUB_REPO/releases/latest/download"
+else
+    BASE_URL="https://github.com/$GITHUB_REPO/releases/download/$VERSION"
+fi
 
 # Colors for output
 RED='\033[0;31m'
@@ -38,20 +45,20 @@ detect_platform() {
     case "$os" in
         Linux*)
             case "$arch" in
-                x86_64) echo "linux-x86_64" ;;
-                arm64|aarch64) echo "linux-aarch64" ;;
+                x86_64) echo "x86_64-unknown-linux-gnu" ;;
+                arm64|aarch64) echo "aarch64-unknown-linux-gnu" ;;
                 *) log_error "Unsupported architecture: $arch"; exit 1 ;;
             esac
             ;;
         Darwin*)
             case "$arch" in
-                x86_64) echo "macos-x86_64" ;;
-                arm64|aarch64) echo "macos-aarch64" ;;
+                x86_64) echo "x86_64-apple-darwin" ;;
+                arm64|aarch64) echo "aarch64-apple-darwin" ;;
                 *) log_error "Unsupported architecture: $arch"; exit 1 ;;
             esac
             ;;
         CYGWIN*|MINGW*|MSYS*)
-            echo "windows-x86_64.exe"
+            echo "x86_64-pc-windows-msvc.exe"
             ;;
         *)
             log_error "Unsupported OS: $os"
@@ -66,8 +73,11 @@ check_binary_exists() {
         local current_version
         current_version=$("$BINARY_NAME" --version 2>/dev/null | head -n1 || echo "unknown")
         log_warn "$BINARY_NAME is already installed: $current_version"
-        echo -n "Do you want to overwrite it? [y/N] "
-        read -r response
+        local response=""
+        if [ -r /dev/tty ]; then
+            printf "Do you want to overwrite it? [y/N] "
+            read -r response < /dev/tty || true
+        fi
         case "$response" in
             [yY][eE][sS]|[yY]) 
                 log_info "Proceeding with installation..."
@@ -80,41 +90,59 @@ check_binary_exists() {
     fi
 }
 
-# Download and install
-install_binary() {
-    local platform="$1"
-    local tmp_dir
-    tmp_dir=$(mktemp -d)
-    local binary_url="$BASE_URL/$BINARY_NAME/latest/$platform"
-    local tmp_file="$tmp_dir/$BINARY_NAME"
-    
-    log_info "Downloading $BINARY_NAME for $platform..."
-    
-    # Download binary
+download() {
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL "$binary_url" -o "$tmp_file"
+        curl -fsSL --proto '=https' --tlsv1.2 "$1" -o "$2"
     elif command -v wget >/dev/null 2>&1; then
-        wget -q "$binary_url" -O "$tmp_file"
+        wget -q --https-only "$1" -O "$2"
     else
         log_error "Neither curl nor wget found. Please install one of them."
         exit 1
     fi
-    
-    # Make executable
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        log_error "Neither sha256sum nor shasum found; cannot verify download."
+        exit 1
+    fi
+}
+
+# Download, verify and install
+install_binary() {
+    local platform="$1"
+    local asset="$BINARY_NAME-$platform"
+    TMP_DIR=$(mktemp -d)
+    trap 'rm -rf "$TMP_DIR"' EXIT
+    local tmp_file="$TMP_DIR/$asset"
+
+    log_info "Downloading $asset ($VERSION)..."
+    download "$BASE_URL/$asset" "$tmp_file"
+    download "$BASE_URL/$asset.sha256" "$tmp_file.sha256"
+
+    local expected actual
+    expected=$(awk '{print $1}' "$tmp_file.sha256")
+    actual=$(sha256_of "$tmp_file")
+    if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+        log_error "Checksum mismatch for $asset (expected '$expected', got '$actual'). Aborting."
+        exit 1
+    fi
+    log_info "Checksum verified."
+
     chmod +x "$tmp_file"
-    
-    # Install to system
+
     if [ -w "$INSTALL_DIR" ]; then
         mv "$tmp_file" "$INSTALL_DIR/$BINARY_NAME"
     else
         log_info "Installing to $INSTALL_DIR (requires sudo)..."
         sudo mv "$tmp_file" "$INSTALL_DIR/$BINARY_NAME"
     fi
-    
-    # Cleanup
-    rm -rf "$tmp_dir"
-    
-    log_info "✅ $BINARY_NAME installed successfully!"
+
+    log_info "✅ $BINARY_NAME installed to $INSTALL_DIR/$BINARY_NAME"
     log_info "Run '$BINARY_NAME --help' to get started."
 }
 
@@ -125,8 +153,7 @@ verify_installation() {
         version=$("$BINARY_NAME" --version 2>/dev/null | head -n1 || echo "unknown")
         log_info "Installed version: $version"
     else
-        log_error "Installation failed: $BINARY_NAME not found in PATH"
-        exit 1
+        log_warn "$BINARY_NAME installed, but $INSTALL_DIR is not in your PATH."
     fi
 }
 

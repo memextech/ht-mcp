@@ -46,7 +46,7 @@ curl -L https://github.com/memextech/ht-mcp/releases/latest/download/ht-mcp-aarc
 curl -L https://github.com/memextech/ht-mcp/releases/latest/download/ht-mcp-x86_64-unknown-linux-gnu -o ht-mcp
 
 # Windows (PowerShell)
-curl.exe -L https://github.com/memextech/ht-mcp/releases/latest/download/ht-mcp-x86_64-pc-windows-msvc -o ht-mcp.exe
+curl.exe -L https://github.com/memextech/ht-mcp/releases/latest/download/ht-mcp-x86_64-pc-windows-msvc.exe -o ht-mcp.exe
 
 # Make executable and install
 chmod +x ht-mcp && sudo mv ht-mcp /usr/local/bin/
